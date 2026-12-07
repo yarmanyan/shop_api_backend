@@ -1,10 +1,11 @@
 """
 Сериализаторы для приложения backend.
 
-Версия: v_1.3
-Описание: Сериализаторы для каталога товаров, регистрации, авторизации, контактов
+Версия: v_1.4
+Описание: Сериализаторы для каталога товаров, регистрации, авторизации, контактов, заказов
 подтверждения email и работы с корзиной.
 """
+
 from django.core.validators import RegexValidator
 from rest_framework import serializers
 from django.contrib.auth import get_user_model
@@ -141,3 +142,48 @@ class ContactSerializer(serializers.ModelSerializer):
         model = Contact
         fields = ['id', 'city', 'street', 'house', 'structure', 'building', 'apartment', 'phone']
         # Поле user заполняется автоматически из request.user, поэтому его нет в списке.
+
+
+class OrderItemSerializer(serializers.ModelSerializer):
+    """Сериализатор для позиции заказа (с данными товара)."""
+    product_name = serializers.CharField(source='product_info.product.name', read_only=True)
+    shop_name = serializers.CharField(source='product_info.shop.name', read_only=True)
+    price = serializers.IntegerField(source='product_info.price', read_only=True)
+    total = serializers.SerializerMethodField()
+
+    class Meta:
+        model = OrderItem
+        fields = ['id', 'product_name', 'shop_name', 'price', 'quantity', 'total']
+
+    def get_total(self, obj):
+        """Сумма по позиции (цена * количество)."""
+        return obj.quantity * obj.product_info.price
+
+
+class OrderSerializer(serializers.ModelSerializer):
+    """Сериализатор для заказа (список и детали)."""
+    items = OrderItemSerializer(source='ordered_items', many=True, read_only=True)
+    contact = serializers.SerializerMethodField()
+    total_sum = serializers.IntegerField(read_only=True)  # Из свойства модели Order
+    status_display = serializers.CharField(source='get_state_display', read_only=True)
+
+    class Meta:
+        model = Order
+        fields = ['id', 'dt', 'state', 'status_display', 'contact', 'items', 'total_sum']
+
+    def get_contact(self, obj):
+        """Выводим данные контакта (город, улица, телефон)."""
+        if obj.contact:
+            return {
+                'id': obj.contact.id,
+                'city': obj.contact.city,
+                'street': obj.contact.street,
+                'house': obj.contact.house,
+                'phone': obj.contact.phone,
+            }
+        return None
+
+
+class ConfirmOrderSerializer(serializers.Serializer):
+    """Сериализатор для подтверждения заказа (передаём ID контакта)."""
+    contact = serializers.IntegerField()  # ID контакта

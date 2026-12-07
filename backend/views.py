@@ -1,9 +1,9 @@
 """
 API Views для приложения backend.
 
-Версия: v_1.3
+Версия: v_1.4
 Описание: Реализованы views для каталога товаров, регистрации, входа,
-подтверждения email и работы с корзиной.
+подтверждения email, работы с корзиной, контактами и заказами.
 """
 
 from rest_framework import generics, permissions, status
@@ -15,11 +15,13 @@ from django.contrib.auth import authenticate, get_user_model
 from django.core.mail import send_mail
 from django.conf import settings
 
-
-
-from .models import Contact
-from .serializers import ContactSerializer
-from .models import ProductInfo, ConfirmEmailToken, Order, OrderItem
+from .models import (
+    ProductInfo,
+    ConfirmEmailToken,
+    Order,
+    OrderItem,
+    Contact
+)
 from .serializers import (
     ProductInfoSerializer,
     RegisterSerializer,
@@ -27,8 +29,10 @@ from .serializers import (
     ConfirmEmailSerializer,
     BasketSerializer,
     AddToBasketSerializer,
+    ContactSerializer,
+    OrderSerializer,
+    ConfirmOrderSerializer,
 )
-
 
 User = get_user_model()
 
@@ -219,6 +223,9 @@ class BasketItemView(APIView):
                 status=status.HTTP_404_NOT_FOUND
             )
 
+
+# --- КОНТАКТЫ ---
+
 class ContactListView(APIView):
     """
     Просмотр списка контактов и добавление нового контакта.
@@ -259,5 +266,127 @@ class ContactDetailView(APIView):
         except Contact.DoesNotExist:
             return Response(
                 {'status': 'error', 'message': 'Контакт не найден.'},
+                status=status.HTTP_404_NOT_FOUND
+            )
+
+
+# --- ЗАКАЗЫ ---
+
+class OrderListView(APIView):
+    """
+    Список заказов пользователя (кроме корзины) и создание нового заказа.
+    Доступно только авторизованным пользователям.
+    """
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        """Получить список оформленных заказов (state != 'basket')."""
+        orders = Order.objects.filter(user=request.user).exclude(state='basket').prefetch_related(
+            'ordered_items__product_info__product',
+            'ordered_items__product_info__shop'
+        ).select_related('contact')
+        serializer = OrderSerializer(orders, many=True)
+        return Response(serializer.data)
+
+    def post(self, request):
+        """
+        Подтвердить заказ: корзина переходит в статус confirmed,
+        привязывается контакт, отправляются письма клиенту и поставщикам.
+        """
+        serializer = ConfirmOrderSerializer(data=request.data)
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+        contact_id = serializer.validated_data['contact']
+
+        # Проверяем, что контакт существует и принадлежит пользователю.
+        try:
+            contact = Contact.objects.get(id=contact_id, user=request.user)
+        except Contact.DoesNotExist:
+            return Response(
+                {'status': 'error', 'message': 'Контакт не найден.'},
+                status=status.HTTP_404_NOT_FOUND
+            )
+
+        # Получаем корзину пользователя.
+        try:
+            basket = Order.objects.get(user=request.user, state='basket')
+        except Order.DoesNotExist:
+            return Response(
+                {'status': 'error', 'message': 'Корзина пуста.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        # Проверяем, что в корзине есть товары.
+        if not basket.ordered_items.exists():
+            return Response(
+                {'status': 'error', 'message': 'Корзина пуста.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        # Оформляем заказ: меняем статус и привязываем контакт.
+        basket.state = 'confirmed'
+        basket.contact = contact
+        basket.save()
+
+        # Отправляем письмо клиенту (подтверждение заказа).
+        send_mail(
+            subject='Подтверждение заказа',
+            message=f'Здравствуйте, {request.user.first_name}!\n\n'
+                    f'Ваш заказ №{basket.id} на сумму {basket.total_sum} руб. подтверждён.\n'
+                    f'Адрес доставки: {contact.city}, {contact.street}, {contact.house}.\n\n'
+                    f'Спасибо за покупку!',
+            from_email=settings.DEFAULT_FROM_EMAIL,
+            recipient_list=[request.user.email],
+            fail_silently=True,
+        )
+
+        # Отправляем накладные поставщикам (у каждого магазина свой список товаров).
+        # Группируем позиции по магазинам.
+        shops_items = {}
+        for item in basket.ordered_items.select_related('product_info__shop__user'):
+            shop = item.product_info.shop
+            # Проверяем, что у магазина есть привязанный пользователь и у него есть email
+            if shop.user and shop.user.email:
+                email = shop.user.email
+                if email not in shops_items:
+                    shops_items[email] = []
+                shops_items[email].append(item)
+
+        for email, items in shops_items.items():
+            # Формируем текст накладной для поставщика.
+            items_text = '\n'.join(
+                f'- {item.product_info.product.name} (кол-во: {item.quantity}, цена: {item.product_info.price} руб.)'
+                for item in items
+            )
+            send_mail(
+                subject=f'Новый заказ №{basket.id}',
+                message=f'Поступил новый заказ №{basket.id}.\n\n'
+                        f'Товары:\n{items_text}\n\n'
+                        f'Контакт клиента: {contact.phone}',
+                from_email=settings.DEFAULT_FROM_EMAIL,
+                recipient_list=[email],
+                fail_silently=True,
+            )
+
+        return Response(
+            {'status': 'ok', 'message': 'Заказ оформлен.', 'order_id': basket.id},
+            status=status.HTTP_201_CREATED
+        )
+
+
+class OrderDetailView(APIView):
+    """Детали конкретного заказа."""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, pk):
+        """Получить детали заказа по ID."""
+        try:
+            order = Order.objects.filter(user=request.user).exclude(state='basket').get(id=pk)
+            serializer = OrderSerializer(order)
+            return Response(serializer.data)
+        except Order.DoesNotExist:
+            return Response(
+                {'status': 'error', 'message': 'Заказ не найден.'},
                 status=status.HTTP_404_NOT_FOUND
             )
