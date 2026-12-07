@@ -1,10 +1,13 @@
 """
 API Views для приложения backend.
 
-Версия: v_1.4
+Версия: v_1.5
 Описание: Реализованы views для каталога товаров, регистрации, входа,
-подтверждения email, работы с корзиной, контактами и заказами.
+подтверждения email, работы с корзиной, контактами и заказами, импорт товара
 """
+import requests
+import yaml
+from yaml import Loader
 
 from rest_framework import generics, permissions, status
 from rest_framework.views import APIView
@@ -14,6 +17,8 @@ from rest_framework.permissions import IsAuthenticated
 from django.contrib.auth import authenticate, get_user_model
 from django.core.mail import send_mail
 from django.conf import settings
+from .models import Shop, Category, Product, ProductInfo, Parameter, ProductParameter
+from .serializers import PartnerUpdateSerializer
 
 from .models import (
     ProductInfo,
@@ -390,3 +395,93 @@ class OrderDetailView(APIView):
                 {'status': 'error', 'message': 'Заказ не найден.'},
                 status=status.HTTP_404_NOT_FOUND
             )
+
+class PartnerUpdateView(APIView):
+    """
+    Обновление прайса поставщика.
+    Доступно только пользователям с типом 'shop'.
+    """
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        # Проверяем тип пользователя: только магазины могут обновлять прайс.
+        if request.user.type != 'shop':
+            return Response(
+                {'status': 'error', 'message': 'Только для магазинов.'},
+                status=status.HTTP_403_FORBIDDEN
+            )
+
+        serializer = PartnerUpdateSerializer(data=request.data)
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+        url = serializer.validated_data['url']
+
+        # Скачиваем YAML-файл по URL.
+        try:
+            response = requests.get(url, timeout=10)
+            response.raise_for_status()  # Проверяем статус-код (200 OK)
+            data = yaml.load(response.content, Loader=Loader)
+        except requests.RequestException:
+            return Response(
+                {'status': 'error', 'message': 'Не удалось скачать файл по указанному URL.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        except yaml.YAMLError:
+            return Response(
+                {'status': 'error', 'message': 'Некорректный формат YAML.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        # Проверяем, что в данных есть необходимые ключи.
+        if not data or 'shop' not in data or 'categories' not in data or 'goods' not in data:
+            return Response(
+                {'status': 'error', 'message': 'В файле отсутствуют необходимые поля (shop, categories, goods).'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        # Получаем или создаём магазин для текущего пользователя.
+        shop, _ = Shop.objects.get_or_create(name=data['shop'], user=request.user)
+
+        # Обрабатываем категории.
+        for category in data['categories']:
+            category_object, _ = Category.objects.get_or_create(
+                id=category['id'],
+                defaults={'name': category['name']}
+            )
+            category_object.shops.add(shop)
+
+        # Обрабатываем товары.
+        for item in data['goods']:
+            # Получаем или создаём продукт (абстрактный).
+            product, _ = Product.objects.get_or_create(
+                name=item['name'],
+                category_id=item['category']
+            )
+
+            # Обновляем или создаём предложение товара (ProductInfo).
+            product_info, created = ProductInfo.objects.update_or_create(
+                external_id=item['id'],
+                shop=shop,
+                product=product,
+                defaults={
+                    'model': item.get('model', ''),
+                    'price': item['price'],
+                    'price_rrc': item['price_rrc'],
+                    'quantity': item['quantity'],
+                }
+            )
+
+            # Обрабатываем параметры товара.
+            for name, value in item.get('parameters', {}).items():
+                parameter, _ = Parameter.objects.get_or_create(name=name)
+                ProductParameter.objects.update_or_create(
+                    product_info=product_info,
+                    parameter=parameter,
+                    defaults={'value': str(value)}
+                )
+
+        return Response(
+            {'status': 'ok', 'message': 'Прайс успешно обновлён.'},
+            status=status.HTTP_200_OK
+        )

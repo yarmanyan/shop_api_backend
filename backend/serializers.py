@@ -1,14 +1,16 @@
 """
 Сериализаторы для приложения backend.
 
-Версия: v_1.4
+Версия: v_1.5
 Описание: Сериализаторы для каталога товаров, регистрации, авторизации, контактов, заказов
-подтверждения email и работы с корзиной.
+подтверждения email и работы с корзиной, импорт товаров.
 """
 
 from django.core.validators import RegexValidator
 from rest_framework import serializers
 from django.contrib.auth import get_user_model
+from django.core.validators import URLValidator
+from django.core.exceptions import ValidationError
 from .models import (
     ProductInfo,
     ProductParameter,
@@ -187,3 +189,16 @@ class OrderSerializer(serializers.ModelSerializer):
 class ConfirmOrderSerializer(serializers.Serializer):
     """Сериализатор для подтверждения заказа (передаём ID контакта)."""
     contact = serializers.IntegerField()  # ID контакта
+
+class PartnerUpdateSerializer(serializers.Serializer):
+    """Сериализатор для запроса на обновление прайса поставщика."""
+    url = serializers.CharField()
+
+    def validate_url(self, value):
+        """Проверяем, что переданная строка — корректный URL."""
+        validator = URLValidator()
+        try:
+            validator(value)
+        except ValidationError:
+            raise serializers.ValidationError('Некорректный URL.')
+        return value

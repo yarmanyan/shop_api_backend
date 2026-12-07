@@ -1,7 +1,7 @@
 """
 Маршруты для приложения backend.
 
-Версия: v_1.4
+Версия: v_1.5
 Описание: Подключение view каталога товаров.
 Vаршруты для регистрации, входа, подтверждения email
 и восстановления пароля.
@@ -22,6 +22,7 @@ from .views import (
     ContactDetailView,
     OrderListView,
     OrderDetailView,
+    PartnerUpdateView,
 )
 
 urlpatterns = [
@@ -48,4 +49,7 @@ urlpatterns = [
     # Заказы
     path('orders/', OrderListView.as_view(), name='order-list'),
     path('orders/<int:pk>/', OrderDetailView.as_view(), name='order-detail'),
+
+    # Импорт товаров
+    path('partner/update/', PartnerUpdateView.as_view(), name='partner-update'),
 ]
