@@ -1,0 +1,14 @@
+shop: М.Видео
+categories:
+  - id: 224
+    name: Смартфоны
+goods:
+  - id: 999999
+    category: 224
+    model: apple/iphone/15
+    name: Смартфон Apple iPhone 15 128GB
+    price: 90000
+    price_rrc: 95000
+    quantity: 5
+    parameters:
+      "Цвет": черный
