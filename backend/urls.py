@@ -1,13 +1,10 @@
 """
 Маршруты для приложения backend.
 
-Версия: v_1.5
-Описание: Подключение view каталога товаров.
-Vаршруты для регистрации, входа, подтверждения email
-и восстановления пароля.
+Версия: v_1.6
+Описание: Подключение всех view для каталога, аутентификации,
+корзины, контактов, заказов, импорта и смены статуса заказа.
 """
-
-
 
 from django.urls import path, include
 from .views import (
@@ -23,6 +20,7 @@ from .views import (
     OrderListView,
     OrderDetailView,
     PartnerUpdateView,
+    OrderStatusUpdateView,
 )
 
 urlpatterns = [
@@ -49,6 +47,7 @@ urlpatterns = [
     # Заказы
     path('orders/', OrderListView.as_view(), name='order-list'),
     path('orders/<int:pk>/', OrderDetailView.as_view(), name='order-detail'),
+    path('orders/<int:pk>/status/', OrderStatusUpdateView.as_view(), name='order-status-update'),
 
     # Импорт товаров
     path('partner/update/', PartnerUpdateView.as_view(), name='partner-update'),

@@ -1,9 +1,9 @@
 """
 Сериализаторы для приложения backend.
 
-Версия: v_1.5
+Версия: v_1.6
 Описание: Сериализаторы для каталога товаров, регистрации, авторизации, контактов, заказов
-подтверждения email и работы с корзиной, импорт товаров.
+подтверждения email и работы с корзиной, импорт товаров. Смена статуса заказа.
 """
 
 from django.core.validators import RegexValidator
@@ -17,7 +17,8 @@ from .models import (
     Parameter,
     Order,
     OrderItem,
-    Contact
+    Contact,
+    STATE_CHOICES
 )
 
 User = get_user_model()
@@ -201,4 +202,14 @@ class PartnerUpdateSerializer(serializers.Serializer):
             validator(value)
         except ValidationError:
             raise serializers.ValidationError('Некорректный URL.')
+        return value
+
+class OrderStatusUpdateSerializer(serializers.Serializer):
+    """Сериализатор для обновления статуса заказа."""
+    state = serializers.ChoiceField(choices=[choice[0] for choice in STATE_CHOICES])
+
+    def validate_state(self, value):
+        """Запрещаем менять статус корзины через этот эндпоинт."""
+        if value == 'basket':
+            raise serializers.ValidationError('Нельзя установить статус "корзина".')
         return value

@@ -1,9 +1,10 @@
 """
 API Views для приложения backend.
 
-Версия: v_1.5
+Версия: v_1.6
 Описание: Реализованы views для каталога товаров, регистрации, входа,
-подтверждения email, работы с корзиной, контактами и заказами, импорт товара
+подтверждения email, работы с корзиной, контактами и заказами, импорт товара,
+обновление статуса заказа.
 """
 import requests
 import yaml
@@ -19,6 +20,7 @@ from django.core.mail import send_mail
 from django.conf import settings
 from .models import Shop, Category, Product, ProductInfo, Parameter, ProductParameter
 from .serializers import PartnerUpdateSerializer
+from .serializers import OrderStatusUpdateSerializer
 
 from .models import (
     ProductInfo,
@@ -483,5 +485,63 @@ class PartnerUpdateView(APIView):
 
         return Response(
             {'status': 'ok', 'message': 'Прайс успешно обновлён.'},
+            status=status.HTTP_200_OK
+        )
+
+class OrderStatusUpdateView(APIView):
+    """
+    Частичное обновление заказа (смена статуса).
+    Доступно только пользователям с типом 'shop'.
+    """
+    permission_classes = [IsAuthenticated]
+
+    def patch(self, request, pk):
+        # Проверяем, что пользователь — поставщик.
+        if request.user.type != 'shop':
+            return Response(
+                {'status': 'error', 'message': 'Только для магазинов.'},
+                status=status.HTTP_403_FORBIDDEN
+            )
+
+        serializer = OrderStatusUpdateSerializer(data=request.data)
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+        new_state = serializer.validated_data['state']
+
+        # Ищем заказ по ID.
+        try:
+            order = Order.objects.exclude(state='basket').get(id=pk)
+        except Order.DoesNotExist:
+            return Response(
+                {'status': 'error', 'message': 'Заказ не найден.'},
+                status=status.HTTP_404_NOT_FOUND
+            )
+
+        # Проверяем, что в заказе есть товары текущего поставщика.
+        # Это гарантирует, что поставщик не сможет менять чужие заказы.
+        if not order.ordered_items.filter(product_info__shop__user=request.user).exists():
+            return Response(
+                {'status': 'error', 'message': 'У вас нет товаров в этом заказе.'},
+                status=status.HTTP_403_FORBIDDEN
+            )
+
+        # Меняем статус.
+        order.state = new_state
+        order.save()
+
+        # Отправляем email клиенту.
+        send_mail(
+            subject=f'Статус заказа №{order.id} изменён',
+            message=f'Здравствуйте, {order.user.first_name}!\n\n'
+                    f'Статус вашего заказа №{order.id} изменён на: {order.get_state_display()}.\n\n'
+                    f'Спасибо, что пользуетесь нашим сервисом!',
+            from_email=settings.DEFAULT_FROM_EMAIL,
+            recipient_list=[order.user.email],
+            fail_silently=True,
+        )
+
+        return Response(
+            {'status': 'ok', 'message': f'Статус заказа изменён на "{order.get_state_display()}".'},
             status=status.HTTP_200_OK
         )
