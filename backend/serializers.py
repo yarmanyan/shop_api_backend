@@ -1,17 +1,25 @@
 """
 Сериализаторы для приложения backend.
 
-Версия: v_1.1
-Описание: Сериализаторы для моделей ProductInfo и ProductParameter, для регистрации, входа и подтверждения email.
-Используются для вывода информации о товарах в API.
+Версия: v_1.2
+Описание: Сериализаторы для каталога товаров, регистрации, авторизации,
+подтверждения email и работы с корзиной.
 """
 
 from rest_framework import serializers
 from django.contrib.auth import get_user_model
-from .models import ProductInfo, ProductParameter, Parameter, ConfirmEmailToken
+from .models import (
+    ProductInfo,
+    ProductParameter,
+    Parameter,
+    Order,
+    OrderItem
+)
 
 User = get_user_model()
 
+
+# --- КАТАЛОГ ТОВАРОВ ---
 
 class ParameterSerializer(serializers.ModelSerializer):
     """Сериализатор для параметра товара."""
@@ -40,6 +48,8 @@ class ProductInfoSerializer(serializers.ModelSerializer):
         model = ProductInfo
         fields = ['id', 'product_name', 'category', 'shop_name', 'price', 'price_rrc', 'quantity', 'model', 'parameters']
 
+
+# --- АУТЕНТИФИКАЦИЯ ---
 
 class RegisterSerializer(serializers.ModelSerializer):
     """Сериализатор для регистрации нового пользователя."""
@@ -78,3 +88,38 @@ class LoginSerializer(serializers.Serializer):
 class ConfirmEmailSerializer(serializers.Serializer):
     """Сериализатор для подтверждения email (токен)."""
     key = serializers.CharField()
+
+
+# --- КОРЗИНА ---
+
+class BasketItemSerializer(serializers.ModelSerializer):
+    """Сериализатор для позиции в корзине."""
+    product_info_id = serializers.IntegerField(source='product_info.id', read_only=True)
+    product_name = serializers.CharField(source='product_info.product.name', read_only=True)
+    shop_name = serializers.CharField(source='product_info.shop.name', read_only=True)
+    price = serializers.IntegerField(source='product_info.price', read_only=True)
+    total = serializers.SerializerMethodField()  # Вычисляемое поле: цена * количество
+
+    class Meta:
+        model = OrderItem
+        fields = ['id', 'product_info_id', 'product_name', 'shop_name', 'price', 'quantity', 'total']
+
+    def get_total(self, obj):
+        """Сумма по позиции (цена * количество)."""
+        return obj.quantity * obj.product_info.price
+
+
+class BasketSerializer(serializers.ModelSerializer):
+    """Сериализатор для корзины (заказ со статусом basket)."""
+    items = BasketItemSerializer(source='ordered_items', many=True, read_only=True)
+    total_sum = serializers.IntegerField(read_only=True)  # Общая сумма из модели Order
+
+    class Meta:
+        model = Order
+        fields = ['id', 'items', 'total_sum']
+
+
+class AddToBasketSerializer(serializers.Serializer):
+    """Сериализатор для добавления товара в корзину."""
+    product_info = serializers.IntegerField()  # ID предложения товара
+    quantity = serializers.IntegerField(min_value=1)  # Количество (минимум 1)

@@ -1,7 +1,7 @@
 """
 Маршруты для приложения backend.
 
-Версия: v_1.1
+Версия: v_1.2
 Описание: Подключение view каталога товаров.
 Vаршруты для регистрации, входа, подтверждения email
 и восстановления пароля.
@@ -16,6 +16,8 @@ from .views import (
     RegisterView,
     ConfirmEmailView,
     LoginView,
+    BasketView,
+    BasketItemView,
 )
 
 urlpatterns = [
@@ -28,6 +30,10 @@ urlpatterns = [
     path('confirm-email/', ConfirmEmailView.as_view(), name='confirm-email'),
     path('login/', LoginView.as_view(), name='login'),
 
-    # Восстановление пароля (готовые эндпоинты из django-rest-passwordreset)
+    # Восстановление пароля
     path('password_reset/', include('django_rest_passwordreset.urls', namespace='password_reset')),
+
+    # Корзина
+    path('basket/', BasketView.as_view(), name='basket'),
+    path('basket/<int:pk>/', BasketItemView.as_view(), name='basket-item'),
 ]

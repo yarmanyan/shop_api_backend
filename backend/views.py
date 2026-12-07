@@ -1,28 +1,28 @@
 """
 API Views для приложения backend.
 
-Версия: v_1.1
-Описание: Реализованы view для просмотра каталога товаров.
-Список товаров поддерживает фильтрацию и пагинацию.
-view для регистрации, входа и подтверждения email
-Детали товара доступны по ID.
+Версия: v_1.2
+Описание: Реализованы views для каталога товаров, регистрации, входа,
+подтверждения email и работы с корзиной.
 """
-
 
 from rest_framework import generics, permissions, status
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.authtoken.models import Token
+from rest_framework.permissions import IsAuthenticated
 from django.contrib.auth import authenticate, get_user_model
 from django.core.mail import send_mail
 from django.conf import settings
 
-from .models import ProductInfo, ConfirmEmailToken
+from .models import ProductInfo, ConfirmEmailToken, Order, OrderItem
 from .serializers import (
     ProductInfoSerializer,
     RegisterSerializer,
     LoginSerializer,
     ConfirmEmailSerializer,
+    BasketSerializer,
+    AddToBasketSerializer,
 )
 
 User = get_user_model()
@@ -79,11 +79,8 @@ class RegisterView(APIView):
         serializer = RegisterSerializer(data=request.data)
         if serializer.is_valid():
             user = serializer.save()
-            # Создаём токен подтверждения email.
             token = ConfirmEmailToken.objects.create(user=user)
-            # Формируем ссылку для подтверждения (для удобства).
             confirm_link = f"http://localhost:8000/api/confirm-email/?key={token.key}"
-            # Отправляем письмо (выведется в консоль WSL).
             send_mail(
                 subject='Подтверждение регистрации',
                 message=f'Здравствуйте, {user.first_name}!\n\n'
@@ -114,7 +111,7 @@ class ConfirmEmailView(APIView):
                 user = token.user
                 user.is_active = True
                 user.save()
-                token.delete()  # Токен одноразовый.
+                token.delete()
                 return Response({'status': 'ok', 'message': 'Email подтверждён. Теперь вы можете войти.'})
             except ConfirmEmailToken.DoesNotExist:
                 return Response({'status': 'error', 'message': 'Неверный или устаревший токен.'}, status=status.HTTP_400_BAD_REQUEST)
@@ -144,3 +141,75 @@ class LoginView(APIView):
                 status=status.HTTP_401_UNAUTHORIZED
             )
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+
+# --- КОРЗИНА ---
+
+class BasketView(APIView):
+    """Просмотр, добавление, удаление и очистка корзины."""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        """Получить текущую корзину пользователя."""
+        basket, _ = Order.objects.get_or_create(user=request.user, state='basket')
+        serializer = BasketSerializer(basket)
+        return Response(serializer.data)
+
+    def post(self, request):
+        """Добавить товар в корзину (или увеличить количество)."""
+        serializer = AddToBasketSerializer(data=request.data)
+        if serializer.is_valid():
+            product_info_id = serializer.validated_data['product_info']
+            quantity = serializer.validated_data['quantity']
+
+            try:
+                product_info = ProductInfo.objects.get(id=product_info_id)
+            except ProductInfo.DoesNotExist:
+                return Response(
+                    {'status': 'error', 'message': 'Товар не найден.'},
+                    status=status.HTTP_404_NOT_FOUND
+                )
+
+            basket, _ = Order.objects.get_or_create(user=request.user, state='basket')
+            order_item, created = OrderItem.objects.get_or_create(
+                order=basket,
+                product_info=product_info,
+                defaults={'quantity': quantity}
+            )
+
+            if not created:
+                order_item.quantity += quantity
+                order_item.save()
+
+            return Response(
+                {'status': 'ok', 'message': 'Товар добавлен в корзину.'},
+                status=status.HTTP_201_CREATED
+            )
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+    def delete(self, request):
+        """Очистить корзину (удалить все позиции)."""
+        basket, _ = Order.objects.get_or_create(user=request.user, state='basket')
+        basket.ordered_items.all().delete()
+        return Response({'status': 'ok', 'message': 'Корзина очищена.'})
+
+
+class BasketItemView(APIView):
+    """Удаление конкретной позиции из корзины."""
+    permission_classes = [IsAuthenticated]
+
+    def delete(self, request, pk):
+        """Удалить позицию по ID."""
+        try:
+            item = OrderItem.objects.get(
+                id=pk,
+                order__user=request.user,
+                order__state='basket'
+            )
+            item.delete()
+            return Response({'status': 'ok', 'message': 'Позиция удалена.'})
+        except OrderItem.DoesNotExist:
+            return Response(
+                {'status': 'error', 'message': 'Позиция не найдена.'},
+                status=status.HTTP_404_NOT_FOUND
+            )
