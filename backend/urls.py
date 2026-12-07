@@ -18,6 +18,8 @@ from .views import (
     LoginView,
     BasketView,
     BasketItemView,
+    ContactListView,
+    ContactDetailView,
 )
 
 urlpatterns = [
@@ -36,4 +38,8 @@ urlpatterns = [
     # Корзина
     path('basket/', BasketView.as_view(), name='basket'),
     path('basket/<int:pk>/', BasketItemView.as_view(), name='basket-item'),
+
+    # Контакты
+    path('contacts/', ContactListView.as_view(), name='contact-list'),
+    path('contacts/<int:pk>/', ContactDetailView.as_view(), name='contact-detail'),
 ]

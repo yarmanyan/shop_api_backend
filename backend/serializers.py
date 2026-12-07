@@ -1,11 +1,11 @@
 """
 Сериализаторы для приложения backend.
 
-Версия: v_1.2
-Описание: Сериализаторы для каталога товаров, регистрации, авторизации,
+Версия: v_1.3
+Описание: Сериализаторы для каталога товаров, регистрации, авторизации, контактов
 подтверждения email и работы с корзиной.
 """
-
+from django.core.validators import RegexValidator
 from rest_framework import serializers
 from django.contrib.auth import get_user_model
 from .models import (
@@ -13,7 +13,8 @@ from .models import (
     ProductParameter,
     Parameter,
     Order,
-    OrderItem
+    OrderItem,
+    Contact
 )
 
 User = get_user_model()
@@ -123,3 +124,20 @@ class AddToBasketSerializer(serializers.Serializer):
     """Сериализатор для добавления товара в корзину."""
     product_info = serializers.IntegerField()  # ID предложения товара
     quantity = serializers.IntegerField(min_value=1)  # Количество (минимум 1)
+
+class ContactSerializer(serializers.ModelSerializer):
+    """Сериализатор для контакта (адреса доставки)."""
+    # Валидатор для телефона: разрешаем цифры, пробелы, дефисы, плюс и скобки.
+    phone = serializers.CharField(
+        validators=[
+            RegexValidator(
+                regex=r'^\+?[\d\s\-\(\)]{10,20}$',
+                message='Телефон должен содержать от 10 до 20 цифр и символов (+, -, пробел, скобки).'
+            )
+        ]
+    )
+
+    class Meta:
+        model = Contact
+        fields = ['id', 'city', 'street', 'house', 'structure', 'building', 'apartment', 'phone']
+        # Поле user заполняется автоматически из request.user, поэтому его нет в списке.

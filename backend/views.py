@@ -1,7 +1,7 @@
 """
 API Views для приложения backend.
 
-Версия: v_1.2
+Версия: v_1.3
 Описание: Реализованы views для каталога товаров, регистрации, входа,
 подтверждения email и работы с корзиной.
 """
@@ -15,6 +15,10 @@ from django.contrib.auth import authenticate, get_user_model
 from django.core.mail import send_mail
 from django.conf import settings
 
+
+
+from .models import Contact
+from .serializers import ContactSerializer
 from .models import ProductInfo, ConfirmEmailToken, Order, OrderItem
 from .serializers import (
     ProductInfoSerializer,
@@ -24,6 +28,7 @@ from .serializers import (
     BasketSerializer,
     AddToBasketSerializer,
 )
+
 
 User = get_user_model()
 
@@ -211,5 +216,48 @@ class BasketItemView(APIView):
         except OrderItem.DoesNotExist:
             return Response(
                 {'status': 'error', 'message': 'Позиция не найдена.'},
+                status=status.HTTP_404_NOT_FOUND
+            )
+
+class ContactListView(APIView):
+    """
+    Просмотр списка контактов и добавление нового контакта.
+    Доступно только авторизованным пользователям.
+    """
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        """Получить список контактов текущего пользователя."""
+        contacts = Contact.objects.filter(user=request.user)
+        serializer = ContactSerializer(contacts, many=True)
+        return Response(serializer.data)
+
+    def post(self, request):
+        """Добавить новый контакт."""
+        serializer = ContactSerializer(data=request.data)
+        if serializer.is_valid():
+            # Привязываем контакт к текущему пользователю.
+            serializer.save(user=request.user)
+            return Response(
+                {'status': 'ok', 'message': 'Контакт добавлен.'},
+                status=status.HTTP_201_CREATED
+            )
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+
+class ContactDetailView(APIView):
+    """Удаление конкретного контакта."""
+    permission_classes = [IsAuthenticated]
+
+    def delete(self, request, pk):
+        """Удалить контакт по ID."""
+        try:
+            # Ищем контакт, который принадлежит текущему пользователю.
+            contact = Contact.objects.get(id=pk, user=request.user)
+            contact.delete()
+            return Response({'status': 'ok', 'message': 'Контакт удалён.'})
+        except Contact.DoesNotExist:
+            return Response(
+                {'status': 'error', 'message': 'Контакт не найден.'},
                 status=status.HTTP_404_NOT_FOUND
             )
