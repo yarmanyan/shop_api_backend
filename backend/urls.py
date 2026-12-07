@@ -1,16 +1,33 @@
 """
 Маршруты для приложения backend.
 
-Версия: v_1.0
+Версия: v_1.1
 Описание: Подключение view каталога товаров.
+Vаршруты для регистрации, входа, подтверждения email
+и восстановления пароля.
 """
 
-from django.urls import path
-from .views import ProductInfoListView, ProductInfoDetailView
+
+
+from django.urls import path, include
+from .views import (
+    ProductInfoListView,
+    ProductInfoDetailView,
+    RegisterView,
+    ConfirmEmailView,
+    LoginView,
+)
 
 urlpatterns = [
-    # Список всех предложений товаров
+    # Каталог товаров
     path('products/', ProductInfoListView.as_view(), name='product-list'),
-    # Детали конкретного предложения по ID
     path('products/<int:pk>/', ProductInfoDetailView.as_view(), name='product-detail'),
+
+    # Регистрация и авторизация
+    path('register/', RegisterView.as_view(), name='register'),
+    path('confirm-email/', ConfirmEmailView.as_view(), name='confirm-email'),
+    path('login/', LoginView.as_view(), name='login'),
+
+    # Восстановление пароля (готовые эндпоинты из django-rest-passwordreset)
+    path('password_reset/', include('django_rest_passwordreset.urls', namespace='password_reset')),
 ]
